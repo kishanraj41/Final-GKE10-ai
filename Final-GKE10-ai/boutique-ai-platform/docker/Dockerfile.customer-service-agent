@@ -1,0 +1,13 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY agents/customer_service_agent.py .
+COPY agents/a2a_network.py .
+
+EXPOSE 8080
+
+CMD ["python", "-m", "uvicorn", "customer_service_agent:app", "--host", "0.0.0.0", "--port", "8080"]

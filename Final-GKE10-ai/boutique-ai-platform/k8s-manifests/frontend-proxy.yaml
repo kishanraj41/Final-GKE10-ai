@@ -1,0 +1,94 @@
+# Nginx proxy to inject AI widget into existing frontend
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-config
+data:
+  default.conf: |
+    upstream original_frontend {
+        server frontend-external:80;
+    }
+    
+    upstream chat_gateway {
+        server chat-gateway:80;
+    }
+    
+    server {
+        listen 80;
+        server_name _;
+        
+        # Proxy all original requests to existing frontend
+        location / {
+            proxy_pass http://original_frontend;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            
+            # Inject AI widget script into HTML responses
+            sub_filter '</head>' '<script src="/static/ai-chat/inject-widget.js"></script></head>';
+            sub_filter_once on;
+            sub_filter_types text/html;
+        }
+        
+        # Route AI chat API requests to chat gateway
+        location /api/ai-chat {
+            proxy_pass http://chat_gateway;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        }
+        
+        # Serve AI widget static files
+        location /static/ai-chat/ {
+            proxy_pass http://chat_gateway;
+            proxy_set_header Host $host;
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-proxy
+  labels:
+    app: frontend-proxy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: frontend-proxy
+  template:
+    metadata:
+      labels:
+        app: frontend-proxy
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:alpine
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /etc/nginx/conf.d
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "128Mi"
+            cpu: "100m"
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: nginx-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-proxy
+spec:
+  selector:
+    app: frontend-proxy
+  ports:
+  - port: 80
+    targetPort: 80
+  type: LoadBalancer
